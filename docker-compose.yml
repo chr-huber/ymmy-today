@@ -1,0 +1,31 @@
+# Self-hosted setup on the VPS (/opt/ymmy), behind the system Caddy.
+#   docker compose up -d --build
+services:
+  app:
+    build: .
+    image: ymmy:latest
+    container_name: ymmy
+    restart: unless-stopped
+    # Proxy headers so request URLs carry Caddy's https scheme. Trusting any
+    # forwarder is safe because the port below is only reachable from the host.
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips "*"
+    ports:
+      - "127.0.0.1:8750:8080"     # only via Caddy (Docker bypasses ufw)
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/news.db
+    volumes:
+      # Database + audio cache, kept apart from the repo's own data/ folder.
+      - ./storage:/data
+
+  # The pipeline and weekly digest schedule (crontab), calling the app directly.
+  cron:
+    image: ymmy:latest
+    container_name: ymmy-cron
+    restart: unless-stopped
+    command: /usr/local/bin/supercronic /app/crontab
+    env_file: .env
+    environment:
+      YMMY_URL: http://app:8080
+    depends_on:
+      - app

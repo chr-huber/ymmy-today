@@ -22,7 +22,7 @@ Configuration::
 
     TTS_AUDIO_FORMAT=mp3             # mp3 | opus
     TTS_AUDIO_BITRATE=               # optional, defaults per format
-    TTS_CACHE_MAX_FILES=50           # least-recently-played evicted past this; 0 = no cap
+    TTS_CACHE_MAX_FILES=10           # least-recently-played evicted past this; 0 = no cap
     FFMPEG_PATH=                     # optional, if ffmpeg is not on PATH
     AUDIO_DIR=/data/audio            # optional, defaults to next to the DB
 
@@ -84,7 +84,7 @@ KNOWN_EXTS = ("mp3", "opus", "wav")
 
 # Cache ceiling. Audio is regenerable, so evicting is cheap: a pruned article
 # just re-synthesises next time somebody plays it. 0 disables the limit.
-CACHE_MAX_FILES = int(os.getenv("TTS_CACHE_MAX_FILES", "50"))
+CACHE_MAX_FILES = int(os.getenv("TTS_CACHE_MAX_FILES", "10"))
 
 REQUEST_TIMEOUT = 120
 

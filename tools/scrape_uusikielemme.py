@@ -29,7 +29,7 @@ import requests
 INDEX_URL = "https://uusikielemme.fi/vocabulary-for-beginners-finnish-vocabulary"
 OUT_PATH = Path(__file__).resolve().parent.parent / "data" / "finnish_beginner_vocab.json"
 
-HEADERS = {"User-Agent": "ymmy-today vocabulary import (https://ymmy.fly.dev)"}
+HEADERS = {"User-Agent": "ymmy-today vocabulary import (https://ymmy.today)"}
 DELAY_SECONDS = 1.0  # be a polite guest on someone else's small site
 
 # Only follow content pages; skip author archives, feeds and the Spanish site.

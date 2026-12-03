@@ -2,7 +2,7 @@
 Newsletter service — subscriber management and weekly digest sending.
 
 Environment variables (in addition to email_service vars):
-  APP_BASE_URL   e.g. https://ymmy.fly.dev (no trailing slash)
+  APP_BASE_URL   e.g. https://ymmy.today (no trailing slash)
 """
 
 import logging
@@ -16,7 +16,7 @@ from services.news_service import _call_llm_api, db_connect, split_sentences
 
 logger = logging.getLogger(__name__)
 
-APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ymmy.fly.dev")
+APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ymmy.today")
 
 
 # ── Subscriber management ─────────────────────────────────────────────────────

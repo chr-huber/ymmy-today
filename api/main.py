@@ -1543,7 +1543,7 @@ async def subscribe(
     if smtp_configured():
         from services.email_service import send_email
         import os
-        base_url = os.getenv("APP_BASE_URL", "https://ymmy.fly.dev")
+        base_url = os.getenv("APP_BASE_URL", "https://ymmy.today")
         confirm_url = f"{base_url}/confirm/{token}"
         html = (
             f"<p>Click the link below to confirm your ymmy newsletter subscription:</p>"

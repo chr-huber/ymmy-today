@@ -82,13 +82,11 @@ def client_ip(request: Request) -> str:
     """
     Real client address.
 
-    Fly terminates TLS at its proxy, so request.client.host is the proxy for
-    every visitor. Prefer the headers Fly sets, and fall back to the socket
-    address when running locally.
+    Caddy terminates TLS in front of the app, so request.client.host is the
+    proxy for every visitor. Caddy replaces any client-sent X-Forwarded-For
+    with the real address, so its left-most entry can be trusted; fall back to
+    the socket address when running locally without a proxy.
     """
-    fly_ip = request.headers.get("fly-client-ip")
-    if fly_ip:
-        return fly_ip.strip()
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         # Left-most entry is the original client.

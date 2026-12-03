@@ -12,10 +12,10 @@ The pipeline selects relevant articles, simplifies them to the target language a
 
 - **Backend:** Python, FastAPI, Jinja2
 - **Frontend:** Tailwind CSS v3, Alpine.js
-- **Database:** SQLite (local: `ymmy.db`, production: `/data/news.db` on Fly.io volume)
-- **LLM pipeline:** Mistral Small (selection, levelling, simplification), Qwen (review, with Mistral Large as fallback) — see [Pipeline](#pipeline)
-- **Hosting:** Fly.io
-- **Scheduling:** supercronic on Fly (`cron` process, 2 pipeline runs per weekday + weekly digest)
+- **Database:** SQLite (local: `ymmy.db`, production: `/data/news.db`, i.e. `storage/` on the VPS)
+- **LLM pipeline:** Mistral Small (selection, levelling, simplification), Mistral Large (review) — see [Pipeline](#pipeline)
+- **Hosting:** own VPS, Docker Compose behind Caddy — see [Deploy](#deploy)
+- **Scheduling:** supercronic in the `ymmy-cron` container (2 pipeline runs per weekday + weekly digest)
 
 ## Run locally
 
@@ -41,7 +41,7 @@ its production checks.
 
 ```env
 LLM_PROVIDER=mistral              # mistral | deepseek | claude | openai | gemini | qwen
-REVIEW_LLM_PROVIDER=qwen         # second-pass reviewer
+REVIEW_LLM_PROVIDER=mistral      # second-pass reviewer (uses REVIEW_MISTRAL_MODEL)
 REVIEW_FALLBACK_PROVIDER=mistral # retried once if the reviewer fails; empty disables
 
 MISTRAL_API_KEY=...
@@ -71,7 +71,7 @@ ADMIN_SESSION_DAYS=30
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=...               # machine credential for cron; required in production
 SESSION_SECRET_KEY=...           # required in production
-APP_BASE_URL=https://ymmy.fly.dev   # used in email links
+APP_BASE_URL=https://ymmy.today      # used in email links
 
 SMTP_HOST=...                    # sign-in links, confirmations, weekly digest
 SMTP_PORT=587
@@ -87,7 +87,7 @@ TTS_PROVIDER=none                # gemini | none
 GEMINI_TTS_MODEL=gemini-2.5-flash-preview-tts   # reuses GEMINI_API_KEY
 GEMINI_VOICE_FINNISH=Kore
 TTS_AUDIO_FORMAT=mp3             # mp3 | opus
-TTS_CACHE_MAX_FILES=50           # 0 disables the cap
+TTS_CACHE_MAX_FILES=10           # 0 disables the cap
 AUDIO_DIR=                       # defaults to an "audio" folder next to the DB
 ```
 
@@ -105,7 +105,7 @@ same `GEMINI_API_KEY` the pipeline already uses. Get one free at
 setup required.
 
 Audio is generated **lazily on first listen**, not during the pipeline, and then
-cached on disk under `AUDIO_DIR` (the Fly volume in production). Most processed
+cached on disk under `AUDIO_DIR` (`storage/audio` on the VPS). Most processed
 articles are never listened to, so this avoids paying to synthesise audio nobody
 hears. Each article/language/level costs exactly one synthesis regardless of how
 many people play it. If synthesis fails, the front-end silently falls back to
@@ -129,7 +129,7 @@ than serving bytes that contradict the header.
 
 ### Cache size
 
-`TTS_CACHE_MAX_FILES` (default 50) caps how many files are kept. Past that, the
+`TTS_CACHE_MAX_FILES` (default 10) caps how many files are kept. Past that, the
 least-recently-played is deleted after each new synthesis; playing an article
 refreshes its timestamp, so popular articles survive. Eviction is safe — a pruned
 article just costs one synthesis the next time somebody plays it. Set `0` to
@@ -180,7 +180,7 @@ routes them apart by whether an `Authorization` header is present:
 | Caller | Method | On failure |
 |---|---|---|
 | You, in a browser | magic link → signed session cookie, valid `ADMIN_SESSION_DAYS` | redirect to `/admin/login` |
-| The `cron` process | HTTP Basic Auth with `ADMIN_PASSWORD` | `401` with `WWW-Authenticate`, so curl fails loudly |
+| The `ymmy-cron` container | HTTP Basic Auth with `ADMIN_PASSWORD` | `401` with `WWW-Authenticate`, so curl fails loudly |
 
 To sign in, open `/admin` — you are redirected to `/admin/login`, which has a single
 button. It emails a link to `ADMIN_EMAIL`; the address is never taken from user
@@ -192,11 +192,11 @@ Tokens are stored as SHA-256 hashes, expire after `ADMIN_LOGIN_TOKEN_MINUTES`, a
 single-use, and requesting a new link voids any outstanding one.
 
 `ADMIN_PASSWORD` is therefore a machine credential only — you never type it. Rotate
-it with a single Fly secret; the `cron` process reads the same app-wide secret and
-picks it up on the restart that `fly secrets set` triggers:
+it in the server's `/opt/ymmy/.env`; both containers read that file, so recreate
+them afterwards:
 
 ```bash
-fly secrets set ADMIN_PASSWORD='...' SESSION_SECRET_KEY='...'
+cd /opt/ymmy && sudo docker compose up -d --force-recreate
 ```
 
 Changing `SESSION_SECRET_KEY` signs you out of admin, logs every user out, and
@@ -207,8 +207,8 @@ remains the way in — so a broken mail setup cannot lock you out of your own pa
 
 ## Pipeline
 
-The pipeline runs automatically on Fly, via the `cron` process defined in
-`fly.toml` (supercronic reading `crontab`) — weekdays at 05:00 and 15:00 UTC, plus
+The pipeline runs automatically in the `ymmy-cron` container (supercronic
+reading `crontab`) — weekdays at 05:00 and 15:00 UTC, plus
 the weekly digest on Sundays at 05:00 UTC. Both jobs `curl` admin endpoints with
 HTTP Basic Auth using the app's `ADMIN_PASSWORD` secret. The digest only goes out
 while it is switched on under "Public features" in `/admin`.
@@ -222,8 +222,8 @@ while it is switched on under "Public features" in `/admin`.
 |---|---|---|
 | Select headlines, rate difficulty | `LLM_PROVIDER` | Mistral Small |
 | Step 1: simplify + translate | `LLM_PROVIDER` | Mistral Small |
-| Step 2: review, key words, grammar notes | `REVIEW_LLM_PROVIDER` | Qwen |
-| Step 2 fallback, if the reviewer errors or returns bad JSON | `REVIEW_FALLBACK_PROVIDER` | Mistral Large |
+| Step 2: review, key words, grammar notes | `REVIEW_LLM_PROVIDER` | Mistral Large |
+| Step 2 fallback, if the reviewer errors or returns bad JSON | `REVIEW_FALLBACK_PROVIDER` | none (same provider) |
 | Weekly digest selection + intro | fixed in `newsletter_service.py` | Mistral Small |
 | Read-aloud audio | `TTS_PROVIDER` | Gemini TTS |
 
@@ -231,13 +231,20 @@ A fallback is recorded as a `warning` pipeline event naming the reviewer's error
 
 Trigger manually via the admin panel at `/admin`.
 
-## Deploy to Fly.io
+## Deploy
+
+Production runs on a VPS in `/opt/ymmy` with `docker compose` (`docker-compose.yml`):
+the `ymmy` container serves the app on `127.0.0.1:8750` behind the system Caddy
+(`ymmy.today`; `www` redirects), and `ymmy-cron` runs the `crontab` against it.
+The server keeps its own `.env` and the database + audio cache in `storage/`
+(mounted at `/data`), so deploys never touch them.
 
 ```bash
-fly deploy        # the winget install names the command flyctl
+DEPLOY_SSH="-i ~/.ssh/<key> <user>@<host>" ./deploy.sh
 ```
 
-Persistent SQLite lives on a Fly volume mounted at `/data`.
+The SQLite database is snapshotted nightly into the server's offsite backups.
+Moved from Fly.io on 2026-12-03; `fly.toml` remains only until the Fly app is deleted.
 
 ## Key files
 
@@ -249,5 +256,5 @@ Persistent SQLite lives on a Fly volume mounted at `/data`.
 - `Dockerfile` — builds Tailwind CSS and runs uvicorn
 - `services/antibot.py` — honeypot, time trap, email/username validation, per-IP quotas
 - `services/admin_auth.py` — passwordless admin sign-in (magic link + session)
-- `fly.toml` — Fly.io deployment config (`app` + `cron` processes)
-- `crontab` — schedule run by supercronic in the `cron` process
+- `docker-compose.yml` + `deploy.sh` — production setup (`app` + `cron` containers)
+- `crontab` — schedule run by supercronic in the `ymmy-cron` container
