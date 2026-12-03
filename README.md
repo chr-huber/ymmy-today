@@ -34,9 +34,6 @@ Open `http://localhost:8000`. Run the tests with `pytest`.
 after changing Tailwind classes in a template, then restart the server so the
 stylesheet link picks up the new version. The Docker image builds it on deploy.
 
-Don't put `FLY_*` variables in a local `.env`: `FLY_APP_NAME` makes the app enforce
-its production checks.
-
 ## Environment variables
 
 ```env
@@ -244,7 +241,7 @@ DEPLOY_SSH="-i ~/.ssh/<key> <user>@<host>" ./deploy.sh
 ```
 
 The SQLite database is snapshotted nightly into the server's offsite backups.
-Moved from Fly.io on 2026-12-03; `fly.toml` remains only until the Fly app is deleted.
+Moved from Fly.io on 2026-12-03.
 
 ## Key files
 
