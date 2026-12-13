@@ -25,9 +25,15 @@ LLM_PROVIDER = os.getenv("LLM_PROVIDER", "mistral")  # "mistral", "deepseek", "c
 REVIEW_LLM_PROVIDER = os.getenv("REVIEW_LLM_PROVIDER", "qwen")  # second-pass reviewer, defaults to qwen
 MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "mistral-small-latest")
 REVIEW_MISTRAL_MODEL = os.getenv("REVIEW_MISTRAL_MODEL", MISTRAL_MODEL)
+# For reasoning models such as Mistral Large 4: low | medium | high. Empty sends none.
+REVIEW_MISTRAL_REASONING_EFFORT = os.getenv("REVIEW_MISTRAL_REASONING_EFFORT", "").strip()
 # Retried once for step 2 when the review provider errors or returns bad JSON.
 # Mistral as a reviewer uses REVIEW_MISTRAL_MODEL. Empty disables the fallback.
 REVIEW_FALLBACK_PROVIDER = os.getenv("REVIEW_FALLBACK_PROVIDER", "mistral")
+# Per-call read timeouts. Review calls write the long step 2 JSON, and big models
+# (e.g. Mistral Large) can need several minutes for it.
+LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
+REVIEW_TIMEOUT_SECONDS = int(os.getenv("REVIEW_TIMEOUT_SECONDS", "360"))
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-4-5")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
@@ -62,7 +68,7 @@ def get_provider_api_key(provider: str) -> Optional[str]:
 
 DEFAULT_TARGET_LANGUAGE = os.getenv("DEFAULT_TARGET_LANGUAGE", "Finnish")
 DEFAULT_TARGET_LEVEL = os.getenv("DEFAULT_TARGET_LEVEL", "A2")
-LEARNING_LANGUAGES = ["Finnish", "German"]
+LEARNING_LANGUAGES = ["Finnish", "German", "Swedish"]
 CEFR_LEVELS = ["A1", "A2", "B1"]
 ARTICLE_TOPICS = ["World", "Economics", "Life"]
 DEFAULT_VALIDATION_RETRIES = int(os.getenv("DEFAULT_VALIDATION_RETRIES", "2"))
@@ -1517,7 +1523,7 @@ def _call_llm_api(provider: str, prompt: str, system_prompt: str, is_review: boo
                     ],
                     "system": system_prompt,
                 },
-                timeout=120,
+                timeout=REVIEW_TIMEOUT_SECONDS if is_review else LLM_TIMEOUT_SECONDS,
             )
         else:
             # OpenAI-compatible format (Mistral, DeepSeek, OpenAI, Gemini, Qwen)
@@ -1531,6 +1537,8 @@ def _call_llm_api(provider: str, prompt: str, system_prompt: str, is_review: boo
             # Only set temperature for Mistral/DeepSeek/Qwen; OpenAI doesn't support it
             if provider in ["mistral", "deepseek", "qwen"]:
                 request_body["temperature"] = 0.2
+            if provider == "mistral" and is_review and REVIEW_MISTRAL_REASONING_EFFORT:
+                request_body["reasoning_effort"] = REVIEW_MISTRAL_REASONING_EFFORT
             
             response = requests.post(
                 api_url,
@@ -1539,7 +1547,7 @@ def _call_llm_api(provider: str, prompt: str, system_prompt: str, is_review: boo
                     "Content-Type": "application/json",
                 },
                 json=request_body,
-                timeout=120,
+                timeout=REVIEW_TIMEOUT_SECONDS if is_review else LLM_TIMEOUT_SECONDS,
             )
     except requests.RequestException as exc:
         return {"error": f"Could not reach {provider.upper()} API: {exc}"}
@@ -1554,6 +1562,13 @@ def _call_llm_api(provider: str, prompt: str, system_prompt: str, is_review: boo
             token_count = payload.get("usage", {}).get("input_tokens", 0) + payload.get("usage", {}).get("output_tokens", 0)
         else:
             content = payload["choices"][0]["message"]["content"]
+            # Reasoning models (e.g. Mistral Large 4) return a list of chunks;
+            # keep the answer text and drop the "thinking" ones.
+            if isinstance(content, list):
+                content = "".join(
+                    part.get("text", "") for part in content
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
             token_count = payload.get("usage", {}).get("total_tokens", 0)
         return {"content": content, "tokens": token_count}
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
@@ -1672,6 +1687,27 @@ tense. Compound sentences allowed. Passive voice permitted. \
 Allowed grammar: perfect tense (on mennyt), passive in \
 full sentences, third/fourth infinitive constructions, wider \
 conjunction range (vaikka, siksi, kuitenkin, ennen kuin)."""
+    elif target_language == "Swedish":
+        cefr_guidelines = """\
+- A1: Max 7 words per sentence. Present tense (presens) only. \
+Simple subject-verb-object structure with verb-second word order. \
+No subordinate clauses. Allowed grammar: present tense verbs, \
+vara/ha, en/ett nouns with definite endings (-en, -et), basic \
+personal pronouns. No past tense, no modals, no passive.
+
+- A2: Max 10 words per sentence. Present, past (preteritum) and \
+perfect (har + supinum) tense. One subordinate clause allowed using \
+och, men, eftersom, att, när, om. \
+Allowed grammar: modal verbs (kan, måste, vill, ska), adjective \
+agreement (en stor / ett stort / stora), plural nouns, \
+the word order of subordinate clauses (att han inte kommer). \
+No s-passive, no conditionals.
+
+- B1: Max 15 words per sentence. Present, preteritum, perfekt \
+and pluskvamperfekt. Compound sentences and subordinate clauses \
+allowed. Passive voice (s-passive and bli + participle) permitted. \
+Allowed grammar: relative clauses with som, conditional with \
+skulle, wider connector range (fast, därför, ändå, innan)."""
     elif target_language == "German":
         cefr_guidelines = """\
 - A1: Max 7 words per sentence. Present tense (Präsens) only. \
@@ -1937,6 +1973,27 @@ tense. Compound sentences allowed. Passive voice permitted. \
 Allowed grammar: perfect tense (on mennyt), passive in \
 full sentences, third/fourth infinitive constructions, wider \
 conjunction range (vaikka, siksi, kuitenkin, ennen kuin)."""
+    elif target_language == "Swedish":
+        cefr_guidelines = """\
+- A1: Max 7 words per sentence. Present tense (presens) only. \
+Simple subject-verb-object structure with verb-second word order. \
+No subordinate clauses. Allowed grammar: present tense verbs, \
+vara/ha, en/ett nouns with definite endings (-en, -et), basic \
+personal pronouns. No past tense, no modals, no passive.
+
+- A2: Max 10 words per sentence. Present, past (preteritum) and \
+perfect (har + supinum) tense. One subordinate clause allowed using \
+och, men, eftersom, att, när, om. \
+Allowed grammar: modal verbs (kan, måste, vill, ska), adjective \
+agreement (en stor / ett stort / stora), plural nouns, \
+the word order of subordinate clauses (att han inte kommer). \
+No s-passive, no conditionals.
+
+- B1: Max 15 words per sentence. Present, preteritum, perfekt \
+and pluskvamperfekt. Compound sentences and subordinate clauses \
+allowed. Passive voice (s-passive and bli + participle) permitted. \
+Allowed grammar: relative clauses with som, conditional with \
+skulle, wider connector range (fast, därför, ändå, innan)."""
     elif target_language == "German":
         cefr_guidelines = """\
 - A1: Max 7 words per sentence. Present tense (Präsens) only. \
@@ -2009,14 +2066,19 @@ Content: {article_text}
         "Return only valid JSON."
     )
 
-    step1_result = _call_llm_api(provider, step1_prompt, step1_system)
-    if "error" in step1_result:
-        return step1_result
-
-    try:
-        step1_parsed = parse_json_object(step1_result["content"])
-    except (TypeError, json.JSONDecodeError) as e:
-        return {"error": f"Step 1 JSON parsing failed: {e}"}
+    # The step 1 model occasionally returns malformed JSON; one more attempt
+    # nearly always comes back clean.
+    step1_parsed = None
+    for attempt in range(2):
+        step1_result = _call_llm_api(provider, step1_prompt, step1_system)
+        if "error" in step1_result:
+            return step1_result
+        try:
+            step1_parsed = parse_json_object(step1_result["content"])
+            break
+        except (TypeError, json.JSONDecodeError) as e:
+            if attempt == 1:
+                return {"error": f"Step 1 JSON parsing failed twice: {e}"}
 
     for lvl in levels:
         if lvl not in step1_parsed:
@@ -2822,14 +2884,36 @@ def limit_articles_per_source(
     return picks[:top_n]
 
 
+def get_recent_processed_titles(hours: int = 24) -> List[str]:
+    """Headlines of articles processed (in any language) in the last `hours`."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with db_connect() as db:
+        rows = db.execute(
+            """
+            SELECT a.title, MAX(p.created_at) AS last_processed
+            FROM processed_articles p
+            JOIN articles a ON a.id = p.article_id
+            WHERE p.created_at >= ?
+            GROUP BY a.id
+            ORDER BY last_processed DESC
+            LIMIT 40
+            """,
+            (cutoff,),
+        ).fetchall()
+    return [row["title"] for row in rows if row["title"]]
+
+
 def select_articles_with_llm(
     candidates: List[Dict[str, Any]],
     top_n: int = 10,
     provider: Optional[str] = None,
+    avoid_titles: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Ask the LLM to pick the best top_n articles from a candidate list.
 
     Sends only titles + IDs (cheap). Falls back to heuristic order on any failure.
+    avoid_titles are headlines already published (in any language): stories
+    they cover are skipped, so languages and fallback rounds don't repeat news.
     """
     if provider is None:
         provider = LLM_PROVIDER
@@ -2891,6 +2975,13 @@ Example: [{{"id": 12, "topic": "World", "level": "A2"}}, {{"id": 7, "topic": "Li
 
 Headlines:
 {lines}"""
+    if avoid_titles:
+        already = "\n".join(f"- {t.strip()}" for t in avoid_titles[:40] if t and t.strip())
+        prompt += f"""
+
+ALREADY PUBLISHED — these stories are covered. Do NOT pick any headline about
+the same event or story as one of these, even from another source:
+{already}"""
 
     VALID_TOPICS = set(ARTICLE_TOPICS)
 
@@ -3352,7 +3443,9 @@ def run_auto_pipeline(
         recent_within_hours=max_age_hours,
         candidate_pool_limit=candidate_pool_limit,
     )
-    picks = select_articles_with_llm(candidates, top_n=top_n, provider=provider)
+    picks = select_articles_with_llm(
+        candidates, top_n=top_n, provider=provider, avoid_titles=get_recent_processed_titles()
+    )
     picks = limit_articles_per_source(picks, top_n=top_n, max_per_source=max_per_source_final)
     _log_pipeline_event(
         stage="pipeline",
@@ -3483,20 +3576,32 @@ def run_auto_pipeline(
     # Fallback: if fewer articles than requested were processed, try to fill the gap
     deficit = top_n - len(processed_article_ids)
     tried_ids = {to_int(p.get("id"), default=0) for p in picks}
-    MAX_RETRY_ROUNDS = 2
+    source_by_id = {to_int(p.get("id"), default=0): to_text(p.get("source_name", "")) for p in picks}
+    MAX_RETRY_ROUNDS = 3
     retry_round = 0
     while deficit > 0 and retry_round < MAX_RETRY_ROUNDS:
         retry_round += 1
+        # Sources that already supplied an article in this run count towards the cap.
+        used_sources: Dict[str, int] = {}
+        for done_id in processed_article_ids:
+            src = source_by_id.get(done_id, "")
+            used_sources[src] = used_sources.get(src, 0) + 1
         fallback_candidates = [
             a for a in get_unprocessed_articles(limit=200, max_age_hours=max_age_hours)
             if to_int(a.get("id"), default=0) not in tried_ids
+            and used_sources.get(to_text(a.get("source_name", "")), 0) < max_per_source_final
         ]
         if not fallback_candidates:
             break
-        fallback_picks = select_articles_with_llm(fallback_candidates, top_n=deficit * 2, provider=provider)
+        # Pick only as many as are missing, so a fallback never overshoots top_n;
+        # the next round covers a replacement that fails too.
+        fallback_picks = select_articles_with_llm(
+            fallback_candidates, top_n=deficit * 2, provider=provider,
+            avoid_titles=get_recent_processed_titles(),
+        )
         fallback_picks = limit_articles_per_source(
             fallback_picks,
-            top_n=max(deficit * 2, deficit),
+            top_n=deficit,
             max_per_source=max_per_source_final,
         )
         fallback_picks = enrich_selected_articles(fallback_picks)
@@ -3507,6 +3612,7 @@ def run_auto_pipeline(
                 continue
             fp["assigned_level"] = fallback_assigned.get(aid, "A2")
             tried_ids.add(aid)
+            source_by_id[aid] = to_text(fp.get("source_name", ""))
         _log_pipeline_event(
             stage="pipeline",
             message=f"Fallback round {retry_round}: trying {len(fallback_picks)} more articles (deficit={deficit})",

@@ -4,7 +4,7 @@ A language learning app that turns real news into CEFR-levelled reading material
 
 The pipeline selects relevant articles, simplifies them to the target language and level, and generates vocabulary and grammar notes. Articles are tagged by topic (World, Economics, Life) and CEFR level (A1, A2, B1).
 
-**Supported learning languages:** Finnish, German, Danish
+**Supported learning languages:** Finnish, Swedish, German (the scheduled runs produce Finnish and Swedish)
 
 **Sources:** Yle Uutiset, BBC World, DR Nyheder, Tagesschau, ORF, Euronews, The Guardian, BBC Science, DW English
 
@@ -13,7 +13,7 @@ The pipeline selects relevant articles, simplifies them to the target language a
 - **Backend:** Python, FastAPI, Jinja2
 - **Frontend:** Tailwind CSS v3, Alpine.js
 - **Database:** SQLite (local: `ymmy.db`, production: `/data/news.db`, i.e. `storage/` on the VPS)
-- **LLM pipeline:** Mistral Small (selection, levelling, simplification), Mistral Large (review) — see [Pipeline](#pipeline)
+- **LLM pipeline:** Mistral Small (selection, levelling, simplification), Mistral Large 4, medium reasoning (review) — see [Pipeline](#pipeline)
 - **Hosting:** own VPS, Docker Compose behind Caddy — see [Deploy](#deploy)
 - **Scheduling:** supercronic in the `ymmy-cron` container (2 pipeline runs per weekday + weekly digest)
 
@@ -43,7 +43,8 @@ REVIEW_FALLBACK_PROVIDER=mistral # retried once if the reviewer fails; empty dis
 
 MISTRAL_API_KEY=...
 MISTRAL_MODEL=mistral-small-latest
-REVIEW_MISTRAL_MODEL=mistral-large-latest   # used when Mistral reviews
+REVIEW_MISTRAL_MODEL=mistral-large-4       # a reasoning model: keep its effort low
+REVIEW_MISTRAL_REASONING_EFFORT=medium       # low | medium | high; empty for non-reasoning models
 
 ANTHROPIC_API_KEY=...
 CLAUDE_MODEL=claude-sonnet-4-6
@@ -83,6 +84,7 @@ BLOCKED_EMAIL_DOMAINS=           # extra domains to reject, comma-separated
 TTS_PROVIDER=none                # gemini | none
 GEMINI_TTS_MODEL=gemini-2.5-flash-preview-tts   # reuses GEMINI_API_KEY
 GEMINI_VOICE_FINNISH=Kore
+GEMINI_VOICE_SWEDISH=Kore
 TTS_AUDIO_FORMAT=mp3             # mp3 | opus
 TTS_CACHE_MAX_FILES=10           # 0 disables the cap
 AUDIO_DIR=                       # defaults to an "audio" folder next to the DB
@@ -219,7 +221,7 @@ while it is switched on under "Public features" in `/admin`.
 |---|---|---|
 | Select headlines, rate difficulty | `LLM_PROVIDER` | Mistral Small |
 | Step 1: simplify + translate | `LLM_PROVIDER` | Mistral Small |
-| Step 2: review, key words, grammar notes | `REVIEW_LLM_PROVIDER` | Mistral Large |
+| Step 2: review, key words, grammar notes | `REVIEW_LLM_PROVIDER` | Mistral Large 4 (medium reasoning) |
 | Step 2 fallback, if the reviewer errors or returns bad JSON | `REVIEW_FALLBACK_PROVIDER` | none (same provider) |
 | Weekly digest selection + intro | fixed in `newsletter_service.py` | Mistral Small |
 | Read-aloud audio | `TTS_PROVIDER` | Gemini TTS |

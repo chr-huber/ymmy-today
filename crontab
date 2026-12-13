@@ -1,8 +1,12 @@
 # Run by supercronic in the cron container. YMMY_URL points at the app; in the
 # VPS compose setup that is the app container (http://app:8080).
 
-# Weekdays at 05:00 and 15:00 UTC
+# Weekdays at 05:00 and 15:00 UTC: Finnish, 3 x A1 + 1 x A2
 0 5,15 * * 1-5 curl -sf --max-time 600 -X POST -u "admin:$ADMIN_PASSWORD" "${YMMY_URL:-https://ymmy.today}/admin/run" -d "top_n=3&levels=A1&languages=Finnish" && curl -sf --max-time 600 -X POST -u "admin:$ADMIN_PASSWORD" "${YMMY_URL:-https://ymmy.today}/admin/run" -d "top_n=1&levels=A2&languages=Finnish"
+
+# Half an hour later: Swedish. A run only picks articles no language has used
+# yet, so Swedish readers get different articles from Finnish ones.
+30 5,15 * * 1-5 curl -sf --max-time 600 -X POST -u "admin:$ADMIN_PASSWORD" "${YMMY_URL:-https://ymmy.today}/admin/run" -d "top_n=3&levels=A1&languages=Swedish" && curl -sf --max-time 600 -X POST -u "admin:$ADMIN_PASSWORD" "${YMMY_URL:-https://ymmy.today}/admin/run" -d "top_n=1&levels=A2&languages=Swedish"
 
 # Sundays at 05:00 UTC
 0 5 * * 0 curl -sf --max-time 120 -X POST -u "admin:$ADMIN_PASSWORD" "${YMMY_URL:-https://ymmy.today}/admin/send-digest"

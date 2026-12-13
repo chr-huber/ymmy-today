@@ -66,6 +66,7 @@ DEFAULT_VOICE = "Kore"
 VOICE_ENV = {
     "Finnish": "GEMINI_VOICE_FINNISH",
     "German": "GEMINI_VOICE_GERMAN",
+    "Swedish": "GEMINI_VOICE_SWEDISH",
 }
 
 # Target format for the stored file.

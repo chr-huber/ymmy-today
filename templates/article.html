@@ -62,7 +62,7 @@
 
 <!-- Full text -->
 {% if paired[1:] %}
-{% set speech_lang = {'Finnish': 'fi-FI', 'German': 'de-DE'}.get(processed.target_language, 'en-US') %}
+{% set speech_lang = {'Finnish': 'fi-FI', 'German': 'de-DE', 'Swedish': 'sv-SE'}.get(processed.target_language, 'en-US') %}
 <div class="mb-6"
      x-data="speaker('{{ speech_lang }}', {{ 'true' if tts_enabled else 'false' }}, '/api/audio/{{ article.id }}?language={{ processed.target_language | urlencode }}&level={{ processed.target_level | urlencode }}')"
      x-init="init()">
@@ -199,6 +199,9 @@
           <td class="py-2.5 px-3">
             {% if settings.language == 'Finnish' %}
             <a href="https://www.sanakirja.fi/finnish-english/{{ word.base_form }}" target="_blank" rel="noopener"
+              class="font-medium hover:text-finnish-700 hover:underline transition-colors">{{ word.base_form }}</a>
+            {% elif settings.language == 'Swedish' %}
+            <a href="https://www.sanakirja.fi/swedish-english/{{ word.base_form | urlencode }}" target="_blank" rel="noopener"
               class="font-medium hover:text-finnish-700 hover:underline transition-colors">{{ word.base_form }}</a>
             {% elif settings.language == 'German' %}
             {% set lookup_word = word.base_form %}

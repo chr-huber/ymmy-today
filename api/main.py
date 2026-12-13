@@ -491,6 +491,7 @@ _GERMAN_ARTICLES = {
 _DICTIONARY_URLS = {
     "Finnish": "https://www.sanakirja.fi/finnish-english/{word}",
     "German": "https://www.dwds.de/wb/{word}",
+    "Swedish": "https://www.sanakirja.fi/swedish-english/{word}",
 }
 
 
@@ -1355,6 +1356,9 @@ async def admin_run_pipeline(
     if review_provider not in valid_providers:
         review_provider = REVIEW_LLM_PROVIDER
 
+    # Accept repeated fields or one comma-separated value (languages=Finnish,Swedish).
+    languages = [part.strip() for value in languages for part in value.split(",")]
+    levels = [part.strip() for value in levels for part in value.split(",")]
     valid_languages = [lang for lang in languages if lang in LEARNING_LANGUAGES]
     if not valid_languages:
         valid_languages = LEARNING_LANGUAGES
